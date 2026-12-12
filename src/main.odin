@@ -1,131 +1,74 @@
 package main
 
-import "core:math"
-import "core:time"
-import "engine"
 import "core:fmt"
+import e "engine"
 import rl "vendor:raylib"
 
-
-ResetButtonLayer :: struct {
-	using layer: engine.Layer,
-	reset_time: f32,
-	timer_length: f32,
+Thing :: struct {
+	using entity: e.Entity
 } {
-	name = "Reset Countdown",
-
-	timer_length = 5,
-
-	active = true,
-	visible = true,
-
-	update = proc(layer: ^engine.Layer, world: ^engine.World) {
-		self := container_of(layer, type_of(ResetButtonLayer), "layer")
-		self.reset_time += rl.GetFrameTime()
-
-		if self.reset_time > self.timer_length {
-			layer := engine.get_layer_name(world, "Button Flash Layer")
-
-			if layer != nil {
-				layer.input_enabled = true
-			}
-
-			self.marked_for_deletion = true
-		}
-	},
-
-	render = proc(layer: ^engine.Layer, world: ^engine.World) {
-		self := container_of(layer, type_of(ResetButtonLayer), "layer")
-		time_left : cstring = fmt.caprintf("Resetting: %.1f", self.timer_length - self.reset_time)
-		text_size := rl.MeasureTextEx(rl.GetFontDefault(), time_left, 32, 0)
-		loc := rl.Vector2{
-			32,
-			f32(rl.GetRenderHeight()) - text_size.y - 32
-		}
-		rl.DrawText(time_left, i32(loc.x), i32(loc.y), 32, rl.RAYWHITE)
-	}
-}
-
-ButtonFlash :: struct {
-	using layer: engine.Layer,
-	block_color: rl.Color,
-	rect: rl.Rectangle,
-	num_activated: int,
-} {
-	name = "Button Flash Layer",
-
-	block_color = rl.RED,
-	rect = rl.Rectangle{20,20,100,100},
-
-	num_activated = 0,
-
-	visible = true,
-	active = true,
-	input_enabled = true,
-
-	input = proc(layer: ^engine.Layer, world: ^engine.World, event: engine.InputEvent) -> bool {
-		self := container_of(layer, type_of(ButtonFlash), "layer")
-
-		#partial switch v in event {
-		case engine.MouseButtonDownEvent:
-			event := event.(engine.MouseButtonDownEvent)
-			if rl.CheckCollisionPointRec(rl.GetMousePosition(), self.rect) && event.key == .LEFT {
-				fmt.println("WE CLICKED THE BUTTON! and we disabled the layer :P")
-				self.input_enabled = false
-				self.num_activated += 1
-				engine.world_append_layer(world, new_clone(ResetButtonLayer))
-			}
-			return true
-		}
+	input = proc(world: ^e.World, event: e.InputEvent) -> bool {
+		fmt.println(event)
 		return false
 	},
 
-	update = proc(layer: ^engine.Layer, world: ^engine.World) {
-		self := container_of(layer, type_of(ButtonFlash), "layer")
-
-		if rl.CheckCollisionPointRec(rl.GetMousePosition(), self.rect) {
-			self.block_color = rl.BLUE
-		} else {
-			self.block_color = rl.RED
-		}
-
-		loc := rl.Vector2{
-			f32(rl.GetRenderWidth()) / 2. - self.rect.width / 2,
-			f32(rl.GetRenderHeight()) / 2 - self.rect.height / 2,
-		}
-
-		self.rect = rl.Rectangle{loc.x, loc.y, self.rect.width, self.rect.height}
+	update = proc(world: ^e.World) {
+		frame_count := e.get_world_data(world, FrameCount)
+		frame_count.count += 1
 	},
 
-	render = proc(layer: ^engine.Layer, world: ^engine.World) {
-		self := container_of(layer, type_of(ButtonFlash), "layer")
-		opacity : f32 = 1.0 if self.input_enabled else 0.5
-		rl.DrawRectangleRec(self.rect, rl.ColorAlpha(self.block_color, opacity))
+	fixed_update = proc(world: ^e.World) {
+		fixed_count := e.get_world_data(world, FixedCount)
+		fixed_count.count += 1
 
-		button_text : cstring = fmt.caprintf("%i", self.num_activated)
-		text_size := rl.MeasureTextEx(rl.GetFontDefault(), button_text, 32, 0)
-
-
-		loc := rl.Vector2{
-			f32(rl.GetRenderWidth() / 2 - i32(text_size.x / 2)),
-			f32(rl.GetRenderHeight() / 2 - i32(text_size.y / 2))
-		}
-
-		rl.DrawText(button_text, i32(loc.x), i32(loc.y), 32, rl.ColorAlpha(rl.RAYWHITE, opacity))
+		// if fixed_count.count > 10 do e.request_close()
 	},
+
+	render = proc(world: ^e.World) {
+		frame_count := e.get_world_data(world, FrameCount)
+		fixed_count := e.get_world_data(world, FixedCount)
+
+		rl.DrawText(fmt.ctprint(frame_count), 10, 10, 32, rl.RAYWHITE)
+		rl.DrawText(fmt.ctprint(fixed_count), 10, 80, 32, rl.RAYWHITE)
+	}
 }
 
+FrameCount :: struct {
+	count: i64
+}
 
+FixedCount :: struct {
+	count: i64
+}
 
-main :: proc () {
-	game := engine.new_engine()
+import "core:mem"
 
-	rl.SetConfigFlags(rl.ConfigFlags{
-		.WINDOW_RESIZABLE,
-		.WINDOW_MAXIMIZED
-	})
+main :: proc() {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	context.allocator = mem.tracking_allocator(&track)
 
-	engine.world_append_layer(game.world, new_clone(ButtonFlash))
+	defer {
+		for _, leak in track.allocation_map {
+			fmt.printf("%v: leaked %v bytes\n", leak.location, leak.size)
+		}
+		for bad_free in track.bad_free_array {
+			fmt.printf("%v: bad free at %p\n", bad_free.location, bad_free.memory)
+		}
+		mem.tracking_allocator_destroy(&track)
+	}
 
-	engine.engine_run(game)
+	engine := e.new_engine()
+	world := e.new_world()
+
+	e.set_engine_world(engine, world)
+
+	e.set_world_data(world, &FrameCount{0})
+	e.set_world_data(world, &FixedCount{0})
+
+	e.insert_entity(world, Thing)
+
+	e.run(engine)
+
+	e.free_engine(engine)
 }

@@ -3,34 +3,53 @@ package engine
 import hm "core:container/handle_map"
 
 WorldId :: distinct u64
+@(private)
+last_used_world_id : WorldId = 0
 
-NEW_WORLD_INDEX : WorldId = 0
+next_world_id :: proc() -> WorldId {
+	last_used_world_id += 1
+	return last_used_world_id
+}
 
 World :: struct {
 	id: WorldId,
 
-	layers: [dynamic]^Layer,
-	next_layer_id: LayerId,
+	entities: hm.Dynamic_Handle_Map(Entity, hm.Handle32),
+
+	data: map[typeid]rawptr,
 }
 
-new_world :: proc () -> ^World {
-	return new(World)
+new_world :: proc() -> ^World {
+	return new_clone(World{
+		id = next_world_id(),
+	})
 }
 
-world_append_layer :: proc(world: ^World, layer: ^Layer) {
-	append(&world.layers, layer)
+free_world :: proc(world: ^World) {
+	hm.dynamic_destroy(&world.entities)
+	delete(world.data)
+	free(world)
 }
 
-world_insert_layer :: proc(world: ^World, layer: ^Layer, index: int) {
-	inject_at(&world.layers, index, layer)
+set_world_data :: proc(world: ^World, value: ^$T) {
+	world.data[typeid_of(T)] = rawptr(value)
 }
 
-world_insert_layer_above :: proc(world: ^World, layer, new_layer: ^Layer) {
-	layer_idx := 0
-
-	for idx in world.layers
+get_world_data :: proc(world: ^World, $T: typeid) -> ^T {
+	return cast(^T)world.data[typeid_of(T)]
 }
 
-world_insert_layer_below :: proc(world: ^World, layer, new_layer: ^Layer) {
-	layer_idx := 0
+insert_entity :: proc(world: ^World, entity: Entity) -> ^Entity {
+	handle, err := hm.add(&world.entities, entity)
+
+	if err != nil {
+		return nil
+	}
+
+	entity, ok := hm.get(&world.entities, handle)
+	if !ok {
+		return nil
+	}
+
+	return entity
 }

@@ -2,8 +2,8 @@ package engine
 
 import rl "vendor:raylib"
 
-collect_this_frame_input :: proc() -> [dynamic; MAX_INPUT_EVENTS_PER_FRAME]InputEvent {
-	events: [dynamic; MAX_INPUT_EVENTS_PER_FRAME]InputEvent = {}
+collect_this_frame_input :: proc() -> [dynamic; MAX_INPUT_EVENTS]InputEvent {
+	events: [dynamic; MAX_INPUT_EVENTS]InputEvent = {}
 
 	for key in rl.KeyboardKey {
 		if key == .KEY_NULL {
